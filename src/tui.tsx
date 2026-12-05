@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui";
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { fuzzyMatch } from "./fuzzy-match.js";
 import {
   formatUSD,
   lookupModelPrice,
@@ -270,16 +271,20 @@ export default Plugin.define({
           return list.includes(id.toLowerCase());
         };
 
-        // Filter models based on search query
+        // Filter models based on search query (word-based match against
+        // provider + model name combined into a single string).
         const filteredModelsList = createMemo(() => {
           const q = searchQuery().trim().toLowerCase();
           const list = modelsList();
           if (!q) return list;
           return list.filter((m) => {
-            const name = (m.name || "").toLowerCase();
-            const id = (m.id || "").toLowerCase();
-            const provider = (m.providerID || "").toLowerCase();
-            return name.includes(q) || id.includes(q) || provider.includes(q);
+            const target = [
+              (m.providerID || ""),
+              (m.name || m.id || m.modelID || ""),
+            ]
+              .join(" ")
+              .toLowerCase();
+            return fuzzyMatch(q, target);
           });
         });
 
@@ -828,7 +833,7 @@ export default Plugin.define({
                     inputRef = el;
                     if (el) el.focus();
                   }}
-                  placeholder="Type to filter models (name, id, provider)..."
+                  placeholder="Type words to search (name, id, provider; space-separated, any order)..."
                   onInput={(val: string) => {
                     setSearchQuery(val || "");
                     setSelection(0);

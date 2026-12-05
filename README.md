@@ -42,7 +42,7 @@ Then run `/reload` inside OpenCode and open `/models-price`. See [Installation](
   - `Context Window` & `Max Output` limits
 - **Sort Order Toggle**: Models within Favorites and each provider group are listed alphabetically by name by default; `Ctrl+S` (or the `[Sort: Name]` / `[Sort: Price ↑]` footer button) switches the ordering to lowest input price (USD per 1M tokens, ascending), with name as the tie-breaker.
 - **Tall Split-View**: The modal occupies 70% of the terminal height, and the visible model window is computed from the available rows, so a taller terminal shows more models instead of empty space.
-- **Instant Search / Filtering**: Dedicated search input bar at the top of the modal (`Type to Search`) supporting real-time filtering by model name, ID, or provider.
+- **Instant Search / Filtering**: Dedicated search input bar at the top of the modal (`Type words to search (space-separated, any order)...`) supporting real-time word-based filtering by model name, ID, or provider. Each space-separated word must prefix-match a provider or model name, order-independent — `openrou nemo` and `nemo openrou` match the same models; a concatenated string like `openrounemo` matches nothing, mirroring the stock OpenCode model selector.
 - **Visual Provider Grouping**: Clean provider section headers without separation lines (`GitHub Copilot`, `OpenRouter`, `OpenCode`, etc.).
 - **Hybrid Synchronization**: Seamlessly combines native OpenCode cost structures with public matrices from `models.dev` (covering OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Qwen, etc.). Models with no published or native price show `N/A` instead of `$0.00`; genuinely free models still show `$0.00`.
 - **Keyboard & Mouse Support in Modal**:
@@ -208,13 +208,15 @@ opencode-tui-model-price/
 │   ├── rpc.js
 │   └── tui.js
 ├── tests/
-│   ├── model-selection.test.ts            # Unit tests for session/model helpers
-│   ├── hidden-models.test.ts              # Unit tests for hidden refs and catalog merge
+│   ├── fuzzy-match.test.ts            # Unit tests for word-based search matching
+│   ├── model-selection.test.ts        # Unit tests for session/model helpers
+│   ├── hidden-models.test.ts          # Unit tests for hidden refs and catalog merge
 │   └── pricing-sort.test.ts               # Unit tests for price lookup and list ordering
 └── src/
     ├── images/         # UI preview screenshots and assets
     │   └── model-window.png
     ├── rpc.ts          # RPC contract with Standard Schema for inter-process communication
+    ├── fuzzy-match.ts  # Word-based fuzzy match (no UI dependencies, tested)
     ├── pricing.ts      # Price fetching/normalization, USD formatting, price lookup and sorting
     ├── model-selection.ts  # Pure helpers: active-session resolution and model identifiers
     ├── index.ts        # OpenCode server daemon: daily sync, storage, RPC

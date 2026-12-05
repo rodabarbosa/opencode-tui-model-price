@@ -12,6 +12,17 @@ import { createElement as _$createElement } from "@opentui/solid";
 import { Plugin } from "@opencode/plugin/tui";
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
 
+// src/fuzzy-match.ts
+function fuzzyMatch(query, target) {
+  const q = query.toLowerCase();
+  const t = target.toLowerCase();
+  const queryWords = q.split(/\s+/).filter(Boolean);
+  if (queryWords.length === 0)
+    return true;
+  const targetWords = t.split(/\s+/).filter(Boolean);
+  return queryWords.every((queryWord) => targetWords.some((targetWord) => targetWord.startsWith(queryWord)));
+}
+
 // src/pricing.ts
 var MODELS_DEV_URL = "https://models.dev/api.json";
 async function fetchExternalPricing() {
@@ -546,10 +557,8 @@ var tui_default = Plugin.define({
           if (!q)
             return list;
           return list.filter((m) => {
-            const name = (m.name || "").toLowerCase();
-            const id = (m.id || "").toLowerCase();
-            const provider = (m.providerID || "").toLowerCase();
-            return name.includes(q) || id.includes(q) || provider.includes(q);
+            const target = [m.providerID || "", m.name || m.id || m.modelID || ""].join(" ").toLowerCase();
+            return fuzzyMatch(q, target);
           });
         });
         const visualData = createMemo(() => {
@@ -1027,7 +1036,7 @@ var tui_default = Plugin.define({
             if (el)
               el.focus();
           }, _el$15);
-          _$setProp(_el$15, "placeholder", "Type to filter models (name, id, provider)...");
+          _$setProp(_el$15, "placeholder", "Type words to search (name, id, provider; space-separated, any order)...");
           _$setProp(_el$15, "onInput", (val) => {
             setSearchQuery(val || "");
             setSelection(0);
