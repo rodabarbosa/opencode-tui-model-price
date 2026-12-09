@@ -26,7 +26,7 @@ Then run `/reload` inside OpenCode and open `/models-price`. See [Installation](
    - **Right Pane (Secondary Area)**: Dedicated card detailing USD rates per 1M tokens, maximum context window, and generation limits.
 3. **Favorites Support**: Pin preferred models with `Ctrl+F` so they automatically appear at the top of the list in a dedicated `★ FAVORITES` section.
 4. **Bandwidth & Latency Efficiency (Daily Cache)**: Fetch the global pricing matrix once per day on the user's first OpenCode access, storing data locally in persistent storage.
-5. **On-Demand Updates**: Refresh pricing on demand from inside the dialog (`Ctrl+R` or the `[Refresh]` button) whenever new models or rates are announced — there is no slash command for this anymore.
+5. **On-Demand Updates**: Refresh pricing on demand whenever new models or rates are announced — with the `/price-refresh` slash command from anywhere, or from inside the dialog (`Ctrl+R` or the `[Refresh]` button). Both force a re-fetch of every available model's price and report the updated count.
 6. **Unified Model Visibility**: Hide or restore models from `/models` with `Ctrl+H` inside the same dialog. Hidden models stay in the list (marked `[X]`), so the window always shows the complete catalog and can revert any change.
 
 ---
@@ -141,7 +141,8 @@ Open your global `opencode.jsonc` file (`~/.config/opencode/opencode.jsonc`) and
 
 | Command | Description |
 |---|---|
-| `/models-price` | Opens the wide split-screen modal with the model list on the left and input/output/cache rates in the secondary details area on the right. |
+| `/models-price` | Opens the wide split-screen modal with the model list on the left and input/output/cache rates in the secondary details area on the right. Always lists every model, including those hidden from `/models` (marked `[X]`), so they can be shown again with `Ctrl+H`. |
+| `/price-refresh` | Forces an immediate re-sync of the prices of all available models (models.dev plus native costs) and reports how many were updated. Same forced refresh as the dialog's `Ctrl+R` / `[Refresh]`, without opening the dialog. |
 
 > `/models` remains the native OpenCode model picker — this plugin does not override it.
 
@@ -184,10 +185,13 @@ model. When it is absent, the dialog falls back to this plugin's own
 `listHidden` / `setHidden` RPC and `hidden-models` storage key. The complete
 catalog is exposed by `listCatalog`: the server captures `editor.list()` inside
 `ctx.model.transform`, which includes candidates disabled by config or by the
-hidden list that `/api/model` omits. The dialog uses that catalog instead of
-`/api/model`, merges hidden refs from whichever plugin owns them, marks hidden
-rows `[X]` and keeps them listed so any change can be reverted from the same
-window. Both plugins can coexist: the transformers are idempotent; remove the
+hidden list that `/api/model` omits. The dialog merges its model sources
+additively — the local TUI list, the `listCatalog` server catalog (reloaded on
+demand while still empty, since the transform may not have run yet at first
+open) and the hide plugin's catalog and hidden refs — so an empty or stale
+answer from any single source never drops hidden models from the list. It
+marks hidden rows `[X]` and keeps them listed so any change can be reverted
+from the same window. Both plugins can coexist: the transformers are idempotent; remove the
 standalone plugin if only the unified dialog is wanted.
 
 ---

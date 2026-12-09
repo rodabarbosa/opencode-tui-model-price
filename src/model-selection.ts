@@ -82,6 +82,31 @@ export function mergeHiddenModels<T extends {
 }
 
 /**
+ * Unions two model lists by provider-scoped catalog key, keeping the first
+ * occurrence. The dialog merges additive sources (local TUI list, server
+ * `editor.list()` catalog, hide-plugin catalog): a source that answers
+ * empty or stale must never drop models another source still knows, hidden
+ * models included.
+ */
+export function unionModels<T extends {
+  providerID?: string;
+  id?: string;
+  modelID?: string;
+}>(base: readonly T[], extra: readonly T[]): T[] {
+  const merged: T[] = [...base];
+  const known = new Set(
+    base.map((m) => hiddenKeyOf({ providerID: m.providerID, modelID: m.id || m.modelID })),
+  );
+  for (const model of extra) {
+    const key = hiddenKeyOf({ providerID: model.providerID, modelID: model.id || model.modelID });
+    if (known.has(key)) continue;
+    known.add(key);
+    merged.push(model);
+  }
+  return merged;
+}
+
+/**
  * Returns the session displayed by the prompt, or `undefined` when the prompt
  * is not attached to a session (home route).
  */

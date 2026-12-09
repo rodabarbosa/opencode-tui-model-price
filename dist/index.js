@@ -26,6 +26,18 @@ function mergeHiddenModels(models, hiddenRefs) {
   }
   return merged;
 }
+function unionModels(base, extra) {
+  const merged = [...base];
+  const known = new Set(base.map((m) => hiddenKeyOf({ providerID: m.providerID, modelID: m.id || m.modelID })));
+  for (const model of extra) {
+    const key = hiddenKeyOf({ providerID: model.providerID, modelID: model.id || model.modelID });
+    if (known.has(key))
+      continue;
+    known.add(key);
+    merged.push(model);
+  }
+  return merged;
+}
 function resolveActiveSessionID(route) {
   if (!route || route.type !== "session")
     return;
@@ -408,7 +420,14 @@ var src_default = Plugin.define({
         };
       },
       listHidden: async () => ({ hidden }),
-      listCatalog: async () => ({ models: catalog }),
+      listCatalog: async () => {
+        if (catalog.length === 0) {
+          try {
+            await ctx.model.reload();
+          } catch {}
+        }
+        return { models: catalog };
+      },
       setHidden: async (input) => {
         hidden = parseHiddenRefs(input);
         await ctx.storage.set("hidden-models", { hidden });

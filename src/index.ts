@@ -86,7 +86,21 @@ export default Plugin.define({
         };
       },
       listHidden: async () => ({ hidden }),
-      listCatalog: async () => ({ models: catalog }),
+      listCatalog: async () => {
+        // The transform callback only runs when OpenCode recomputes the model
+        // catalog, which may not have happened yet when the dialog first
+        // opens. Reloading recomputes it (running every transform, ours
+        // included) so the full catalog — hidden models included — is there.
+        if (catalog.length === 0) {
+          try {
+            await ctx.model.reload();
+          } catch {
+            // Keep whatever the transform captured; the dialog also merges
+            // the local TUI list and the hide plugin catalog.
+          }
+        }
+        return { models: catalog };
+      },
       setHidden: async (input) => {
         hidden = parseHiddenRefs(input);
         await ctx.storage.set("hidden-models", { hidden });

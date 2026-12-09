@@ -178,6 +178,18 @@ function mergeHiddenModels(models, hiddenRefs) {
   }
   return merged;
 }
+function unionModels(base, extra) {
+  const merged = [...base];
+  const known = new Set(base.map((m) => hiddenKeyOf({ providerID: m.providerID, modelID: m.id || m.modelID })));
+  for (const model of extra) {
+    const key = hiddenKeyOf({ providerID: model.providerID, modelID: model.id || model.modelID });
+    if (known.has(key))
+      continue;
+    known.add(key);
+    merged.push(model);
+  }
+  return merged;
+}
 function resolveActiveSessionID(route) {
   if (!route || route.type !== "session")
     return;
@@ -440,6 +452,35 @@ var tui_default = Plugin.define({
       }
       throw new Error(`OpenCode did not switch to ${target.providerID}/${target.modelID} ` + `(active model: ${describeModelRef(committed ?? cached)}).`);
     }
+    async function refreshAllPrices() {
+      const res = await pricingRpc.forceRefresh({});
+      if (typeof res?.count === "number")
+        return res.count;
+      const fresh = await pricingRpc.getPrices({});
+      return Object.keys(fresh ?? {}).length;
+    }
+    let priceRefreshInFlight = false;
+    async function runPriceRefreshCommand() {
+      if (priceRefreshInFlight)
+        return;
+      priceRefreshInFlight = true;
+      try {
+        const count = await refreshAllPrices();
+        context.ui.toast.show({
+          title: "Prices Synchronized",
+          message: `${count} models updated.`,
+          variant: "success"
+        });
+      } catch (error) {
+        context.ui.toast.show({
+          title: "Sync Error",
+          message: errorMessage(error),
+          variant: "error"
+        });
+      } finally {
+        priceRefreshInFlight = false;
+      }
+    }
     context.keymap.layer(() => ({
       mode: "global",
       priority: 100,
@@ -454,6 +495,18 @@ var tui_default = Plugin.define({
         suggested: true,
         run: () => {
           openPricingModelDialog();
+        }
+      }, {
+        id: "model.pricing.refresh",
+        title: "Refresh model prices",
+        group: "Models",
+        slash: {
+          name: "price-refresh"
+        },
+        palette: true,
+        suggested: true,
+        run: () => {
+          runPriceRefreshCommand();
         }
       }]
     }));
@@ -514,14 +567,14 @@ var tui_default = Plugin.define({
             const rows = parseCatalogModels(state);
             if (rows.length === 0)
               return;
-            setCatalogModels(rows.map((ref) => ({
+            setCatalogModels((prev) => unionModels(prev, rows.map((ref) => ({
               providerID: ref.providerID,
               id: ref.modelID,
               modelID: ref.modelID,
               name: ref.name,
               enabled: ref.enabled,
               hidden: ref.hidden
-            })));
+            }))));
           }).catch(() => {});
           Promise.allSettled([hideRpc.list({}), pricingRpc.listHidden({})]).then(([hideResult, ownResult]) => {
             const hideRefs = hideResult.status === "fulfilled" ? parseHiddenRefs(hideResult.value) : null;
@@ -535,6 +588,17 @@ var tui_default = Plugin.define({
             for (const ref of [...hideRefs, ...ownRefs])
               merged.set(hiddenKeyOf(ref), ref);
             setHiddenRefs([...merged.values()]);
+            if (hideResult.status === "fulfilled") {
+              const hideModels = parseHiddenRefs(hideResult.value?.models);
+              if (hideModels.length > 0) {
+                setCatalogModels((prev) => unionModels(prev, hideModels.map((ref) => ({
+                  providerID: ref.providerID,
+                  id: ref.modelID,
+                  modelID: ref.modelID,
+                  name: ref.name
+                }))));
+              }
+            }
           });
         });
         const theme = () => {
@@ -869,18 +933,18 @@ var tui_default = Plugin.define({
             return;
           setIsRefreshing(true);
           try {
-            const res = await pricingRpc.forceRefresh({});
+            const count = await refreshAllPrices();
             const fresh = await pricingRpc.getPrices({});
             setPrices(fresh);
             context.ui.toast.show({
               title: "Prices Synchronized",
-              message: `${res.count} models updated.`,
+              message: `${count} models updated.`,
               variant: "success"
             });
-          } catch (e) {
+          } catch (error) {
             context.ui.toast.show({
               title: "Sync Error",
-              message: e?.message || "Network error.",
+              message: errorMessage(error),
               variant: "error"
             });
           } finally {

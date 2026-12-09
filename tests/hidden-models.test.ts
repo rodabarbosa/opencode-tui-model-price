@@ -4,6 +4,7 @@ import {
   hiddenKeyOf,
   isHiddenModel,
   mergeHiddenModels,
+  unionModels,
 } from "../src/model-selection.ts";
 import { parseCatalogModels, parseHiddenRefs } from "../src/rpc.ts";
 
@@ -43,6 +44,32 @@ test("mergeHiddenModels appends hidden models missing from the catalog", () => {
     providerID: "anthropic",
     id: "claude-hidden",
     modelID: "claude-hidden",
+    name: "Claude Hidden",
+  });
+});
+
+test("unionModels never drops base models when the extra source is empty", () => {
+  const local = [
+    { providerID: "openai", id: "gpt-6", name: "GPT-6" },
+    { providerID: "anthropic", id: "claude-1", name: "Claude 1" },
+  ];
+  assert.deepEqual(unionModels(local, []), local);
+  assert.deepEqual(unionModels([], local), local);
+});
+
+test("unionModels appends missing hidden rows and keeps the first occurrence", () => {
+  const local = [{ providerID: "OpenAI", id: "gpt-6", name: "GPT-6 local" }];
+  const extra = [
+    { providerID: "openai", modelID: "gpt-6", name: "GPT-6 catalog" },
+    { providerID: "anthropic", id: "claude-hidden", name: "Claude Hidden" },
+    { providerID: "anthropic", id: "claude-hidden", name: "Duplicate" },
+  ];
+  const merged = unionModels(local, extra);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].name, "GPT-6 local");
+  assert.deepEqual(merged[1], {
+    providerID: "anthropic",
+    id: "claude-hidden",
     name: "Claude Hidden",
   });
 });

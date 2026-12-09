@@ -16,6 +16,7 @@ import {
   hiddenKeyOf,
   isHiddenModel,
   mergeHiddenModels,
+  unionModels,
   resolveActiveSessionID,
   toModelTarget,
   type ModelRefLike,
@@ -126,6 +127,43 @@ export default Plugin.define({
       );
     }
 
+    /**
+     * Forces the server to re-fetch every available model's price
+     * (models.dev plus native costs) and persist the refreshed matrix.
+     * Shared by the `/price-refresh` slash command and the dialog's
+     * Ctrl+R / [Refresh] actions. Returns the number of priced models.
+     */
+    async function refreshAllPrices(): Promise<number> {
+      const res = await pricingRpc.forceRefresh({});
+      if (typeof res?.count === "number") return res.count;
+      const fresh = (await pricingRpc.getPrices({})) as PricingMatrix;
+      return Object.keys(fresh ?? {}).length;
+    }
+
+    let priceRefreshInFlight = false;
+
+    /** `/price-refresh`: same forced sync as the dialog refresh, without opening it. */
+    async function runPriceRefreshCommand() {
+      if (priceRefreshInFlight) return;
+      priceRefreshInFlight = true;
+      try {
+        const count = await refreshAllPrices();
+        context.ui.toast.show({
+          title: "Prices Synchronized",
+          message: `${count} models updated.`,
+          variant: "success",
+        });
+      } catch (error) {
+        context.ui.toast.show({
+          title: "Sync Error",
+          message: errorMessage(error),
+          variant: "error",
+        });
+      } finally {
+        priceRefreshInFlight = false;
+      }
+    }
+
     // The built-in `/models` (model.list) is deliberately NOT overridden so
     // OpenCode keeps its native behavior; this plugin exposes a dedicated
     // `/models-price` command that opens the pricing dialog.
@@ -142,6 +180,17 @@ export default Plugin.define({
           suggested: true,
           run: () => {
             openPricingModelDialog();
+          },
+        },
+        {
+          id: "model.pricing.refresh",
+          title: "Refresh model prices",
+          group: "Models",
+          slash: { name: "price-refresh" },
+          palette: true,
+          suggested: true,
+          run: () => {
+            void runPriceRefreshCommand();
           },
         },
       ],
@@ -217,20 +266,26 @@ export default Plugin.define({
             .catch(() => {});
 
           // The server catalog includes disabled candidates that /api/model omits.
+          // Union it with the local list instead of replacing it: an empty or
+          // stale answer must never drop models (hidden ones included) that
+          // the local TUI list still knows about.
           pricingRpc
             .listCatalog()
             .then((state) => {
               const rows = parseCatalogModels(state);
               if (rows.length === 0) return;
-              setCatalogModels(
-                rows.map((ref: CatalogModelRef) => ({
-                  providerID: ref.providerID,
-                  id: ref.modelID,
-                  modelID: ref.modelID,
-                  name: ref.name,
-                  enabled: ref.enabled,
-                  hidden: ref.hidden,
-                })),
+              setCatalogModels((prev) =>
+                unionModels(
+                  prev,
+                  rows.map((ref: CatalogModelRef) => ({
+                    providerID: ref.providerID,
+                    id: ref.modelID,
+                    modelID: ref.modelID,
+                    name: ref.name,
+                    enabled: ref.enabled,
+                    hidden: ref.hidden,
+                  })),
+                ),
               );
             })
             .catch(() => {});
@@ -251,6 +306,27 @@ export default Plugin.define({
               const merged = new Map<string, HiddenModelRef>();
               for (const ref of [...hideRefs, ...ownRefs]) merged.set(hiddenKeyOf(ref), ref);
               setHiddenRefs([...merged.values()]);
+              // The hide plugin's catalog already includes its hidden models:
+              // union it in as one more additive source so hidden models stay
+              // listed even if our own server catalog answers empty/stale.
+              if (hideResult.status === "fulfilled") {
+                const hideModels = parseHiddenRefs(
+                  (hideResult.value as { models?: unknown } | null)?.models,
+                );
+                if (hideModels.length > 0) {
+                  setCatalogModels((prev) =>
+                    unionModels(
+                      prev,
+                      hideModels.map((ref) => ({
+                        providerID: ref.providerID,
+                        id: ref.modelID,
+                        modelID: ref.modelID,
+                        name: ref.name,
+                      })),
+                    ),
+                  );
+                }
+              }
             },
           );
         });
@@ -653,18 +729,18 @@ export default Plugin.define({
           if (isRefreshing()) return;
           setIsRefreshing(true);
           try {
-            const res = await pricingRpc.forceRefresh({});
+            const count = await refreshAllPrices();
             const fresh = (await pricingRpc.getPrices({})) as PricingMatrix;
             setPrices(fresh);
             context.ui.toast.show({
               title: "Prices Synchronized",
-              message: `${res.count} models updated.`,
+              message: `${count} models updated.`,
               variant: "success",
             });
-          } catch (e: any) {
+          } catch (error) {
             context.ui.toast.show({
               title: "Sync Error",
-              message: e?.message || "Network error.",
+              message: errorMessage(error),
               variant: "error",
             });
           } finally {

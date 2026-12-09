@@ -119,7 +119,9 @@ Rules:
   the dialog open on error.
 - Pricing is cached in `ctx.storage` under `pricing_matrix`, `last_sync` and
   `last_sync_timestamp`; `forceRefresh` re-fetches `https://models.dev/api.json`
-  and emits `updated`. Matrix lookups go full id → short id → raw id, all lowercase
+  and emits `updated`. The `/price-refresh` slash command runs the same forced
+  sync from anywhere (toast on completion/error) without opening the dialog;
+  the dialog's `Ctrl+R` / `[Refresh]` share the same `refreshAllPrices` helper. Matrix lookups go full id → short id → raw id, all lowercase
   first. `lookupModelPrice` leaves `source` undefined when no price is known; the
   dialog renders `N/A` then, reserving `$0.00` for genuinely free models.
 - `ctx.model.transform` only fills `model.cost` when it is empty; never overwrite
@@ -132,9 +134,13 @@ Rules:
   (`editor.update(..., target.enabled = false)`), never removes them.
 - The dialog always lists the full catalog: the server captures `editor.list()`
   inside `ctx.model.transform` and exposes it through RPC `listCatalog`, because
-  `/api/model` omits disabled candidates. TUI uses that catalog, merges hidden
-  refs from the authoritative plugin, and marks hidden rows `[X]`. `Enter` on
-  a hidden model is refused until `Ctrl+H` restores it.
+  `/api/model` omits disabled candidates. `listCatalog` reloads the model
+  catalog when it is still empty (the transform may not have run yet at first
+  open). The TUI merges sources additively with `unionModels` — local TUI list,
+  server catalog, hide plugin `models` — plus hidden refs via
+  `mergeHiddenModels`, so an empty/stale answer from any single source never
+  drops hidden models. Hidden rows are marked `[X]`; `Enter` on a hidden model
+  is refused until `Ctrl+H` restores it.
 - Hidden refs use the catalog `id` (`providerID/modelID`, all lowercase for keys);
   `parseHiddenRefs` normalizes every `unknown` RPC/storage payload before use;
   `parseCatalogModels` does the same for `listCatalog` responses.
