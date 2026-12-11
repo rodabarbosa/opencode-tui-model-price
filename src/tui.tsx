@@ -3,6 +3,7 @@ import { Plugin } from "@opencode/plugin/tui";
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { fuzzyMatch } from "./fuzzy-match.js";
 import {
+  formatModelCapabilities,
   formatUSD,
   lookupModelPrice,
   sortModels,
@@ -1207,6 +1208,9 @@ export default Plugin.define({
                           <text fg={theme().text?.muted || "gray"} wrap="never">
                             Max Output:{" "}
                             {p().outputLimit?.toLocaleString() ?? "N/A"} tokens
+                          </text>
+                          <text fg={theme().text?.muted || "gray"} wrap="word">
+                            Capabilities: {formatModelCapabilities(p())}
                           </text>
                           <text fg={theme().text?.muted || "gray"} wrap="never">
                             Source: {p().source || "N/A"}

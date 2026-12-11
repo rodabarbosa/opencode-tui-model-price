@@ -25,6 +25,27 @@ function fuzzyMatch(query, target) {
 
 // src/pricing.ts
 var MODELS_DEV_URL = "https://models.dev/api.json";
+var stringArray = (value) => Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
+function extractCapabilities(source) {
+  const capabilities = {};
+  const input = stringArray(source?.modalities?.input) ?? stringArray(source?.inputModalities);
+  const output = stringArray(source?.modalities?.output) ?? stringArray(source?.outputModalities);
+  if (input)
+    capabilities.inputModalities = input;
+  if (output)
+    capabilities.outputModalities = output;
+  if (typeof source?.attachment === "boolean")
+    capabilities.attachment = source.attachment;
+  if (typeof source?.reasoning === "boolean")
+    capabilities.reasoning = source.reasoning;
+  const toolCall = typeof source?.toolCall === "boolean" ? source.toolCall : source?.tool_call;
+  if (typeof toolCall === "boolean")
+    capabilities.toolCall = toolCall;
+  const structuredOutput = typeof source?.structuredOutput === "boolean" ? source.structuredOutput : source?.structured_output;
+  if (typeof structuredOutput === "boolean")
+    capabilities.structuredOutput = structuredOutput;
+  return capabilities;
+}
 async function fetchExternalPricing() {
   const result = {};
   try {
@@ -56,6 +77,7 @@ async function fetchExternalPricing() {
           cacheWritePerMillion: cost.cache_write ?? 0,
           contextLimit: modelInfo.limit?.context,
           outputLimit: modelInfo.limit?.output,
+          ...extractCapabilities(modelInfo),
           source: "models.dev",
           updatedAt: now
         };
@@ -91,11 +113,13 @@ function buildPricingMatrixFromOpenCode(opencodeModels, externalPricing = {}) {
         cacheWritePerMillion: primaryTier.cache?.write ?? 0,
         contextLimit: m.limit?.context,
         outputLimit: m.limit?.output,
+        ...extractCapabilities(m),
         source: "opencode-native",
         updatedAt: now
       };
     }
     const external = matrix[fullId] || matrix[shortId];
+    const nativeCaps = extractCapabilities(m);
     const effective = {
       name: m.name || external?.name || m.id,
       providerID: m.providerID || external?.providerID,
@@ -105,6 +129,12 @@ function buildPricingMatrixFromOpenCode(opencodeModels, externalPricing = {}) {
       cacheWritePerMillion: nativeCost?.cacheWritePerMillion ?? external?.cacheWritePerMillion ?? 0,
       contextLimit: m.limit?.context ?? external?.contextLimit,
       outputLimit: m.limit?.output ?? external?.outputLimit,
+      inputModalities: nativeCaps.inputModalities ?? external?.inputModalities,
+      outputModalities: nativeCaps.outputModalities ?? external?.outputModalities,
+      attachment: nativeCaps.attachment ?? external?.attachment,
+      reasoning: nativeCaps.reasoning ?? external?.reasoning,
+      toolCall: nativeCaps.toolCall ?? external?.toolCall,
+      structuredOutput: nativeCaps.structuredOutput ?? external?.structuredOutput,
       source: nativeCost ? "opencode" : external?.source ?? "estimated",
       updatedAt: now
     };
@@ -130,16 +160,51 @@ function lookupModelPrice(model, matrix = {}) {
   const fullId = (model?.id || "").toLowerCase();
   const shortId = (model?.modelID || fullId.split("/")[1] || fullId).toLowerCase();
   const found = matrix[fullId] || matrix[shortId] || (model?.id ? matrix[model.id] : undefined);
-  if (found)
-    return found;
+  if (found) {
+    const merged = { ...found };
+    const own = extractCapabilities(model);
+    for (const key of Object.keys(own)) {
+      if (merged[key] === undefined)
+        merged[key] = own[key];
+    }
+    return merged;
+  }
   return {
     inputPerMillion: model?.cost?.[0]?.input ?? 0,
     outputPerMillion: model?.cost?.[0]?.output ?? 0,
     cacheReadPerMillion: model?.cost?.[0]?.cache?.read ?? 0,
     cacheWritePerMillion: model?.cost?.[0]?.cache?.write ?? 0,
     contextLimit: model?.limit?.context,
-    outputLimit: model?.limit?.output
+    outputLimit: model?.limit?.output,
+    ...extractCapabilities(model)
   };
+}
+var MODALITY_LABELS = {
+  image: "Image",
+  pdf: "PDF",
+  audio: "Audio",
+  video: "Video"
+};
+var modalityLabel = (modality) => MODALITY_LABELS[modality.toLowerCase()] ?? modality;
+function formatModelCapabilities(detail) {
+  const parts = [];
+  const inputs = (detail?.inputModalities ?? []).filter((m) => m.toLowerCase() !== "text");
+  for (const modality of inputs)
+    parts.push(modalityLabel(modality));
+  if (detail?.attachment && inputs.length === 0)
+    parts.push("Files");
+  if (detail?.reasoning)
+    parts.push("Reasoning");
+  if (detail?.toolCall)
+    parts.push("Tool calling");
+  if (detail?.structuredOutput)
+    parts.push("Structured output");
+  for (const modality of (detail?.outputModalities ?? []).filter((m) => m.toLowerCase() !== "text")) {
+    parts.push(`${modalityLabel(modality)} output`);
+  }
+  if (parts.length > 0)
+    return parts.join(" \xB7 ");
+  return detail?.inputModalities ? "Text only" : "N/A";
 }
 var modelLabel = (model) => String(model?.name || model?.id || "").toLowerCase();
 function compareModelsByName(a, b) {
@@ -1275,7 +1340,7 @@ var tui_default = Plugin.define({
               const p = currentPrice;
               const fav = () => isFavorite(m().id);
               return (() => {
-                var _el$62 = _$createElement("box"), _el$63 = _$createElement("box"), _el$64 = _$createElement("box"), _el$65 = _$createElement("text"), _el$66 = _$createElement("box"), _el$67 = _$createElement("text"), _el$68 = _$createElement("text"), _el$69 = _$createTextNode(` \u2022 `), _el$70 = _$createElement("text"), _el$71 = _$createElement("box"), _el$72 = _$createElement("box"), _el$73 = _$createElement("text"), _el$75 = _$createElement("text"), _el$76 = _$createElement("box"), _el$77 = _$createElement("text"), _el$79 = _$createElement("text"), _el$80 = _$createElement("box"), _el$81 = _$createElement("text"), _el$83 = _$createElement("text"), _el$84 = _$createElement("box"), _el$85 = _$createElement("text"), _el$87 = _$createElement("text"), _el$88 = _$createElement("box"), _el$89 = _$createElement("text"), _el$90 = _$createTextNode(`Context: `), _el$92 = _$createTextNode(` tokens`), _el$93 = _$createElement("text"), _el$94 = _$createTextNode(`Max Output: `), _el$96 = _$createTextNode(` tokens`), _el$97 = _$createElement("text"), _el$98 = _$createTextNode(`Source: `);
+                var _el$62 = _$createElement("box"), _el$63 = _$createElement("box"), _el$64 = _$createElement("box"), _el$65 = _$createElement("text"), _el$66 = _$createElement("box"), _el$67 = _$createElement("text"), _el$68 = _$createElement("text"), _el$69 = _$createTextNode(` \u2022 `), _el$70 = _$createElement("text"), _el$71 = _$createElement("box"), _el$72 = _$createElement("box"), _el$73 = _$createElement("text"), _el$75 = _$createElement("text"), _el$76 = _$createElement("box"), _el$77 = _$createElement("text"), _el$79 = _$createElement("text"), _el$80 = _$createElement("box"), _el$81 = _$createElement("text"), _el$83 = _$createElement("text"), _el$84 = _$createElement("box"), _el$85 = _$createElement("text"), _el$87 = _$createElement("text"), _el$88 = _$createElement("box"), _el$89 = _$createElement("text"), _el$90 = _$createTextNode(`Context: `), _el$92 = _$createTextNode(` tokens`), _el$93 = _$createElement("text"), _el$94 = _$createTextNode(`Max Output: `), _el$96 = _$createTextNode(` tokens`), _el$97 = _$createElement("text"), _el$98 = _$createTextNode(`Capabilities: `), _el$99 = _$createElement("text"), _el$100 = _$createTextNode(`Source: `);
                 _$insertNode(_el$62, _el$63);
                 _$insertNode(_el$62, _el$71);
                 _$insertNode(_el$62, _el$88);
@@ -1353,6 +1418,7 @@ var tui_default = Plugin.define({
                 _$insertNode(_el$88, _el$89);
                 _$insertNode(_el$88, _el$93);
                 _$insertNode(_el$88, _el$97);
+                _$insertNode(_el$88, _el$99);
                 _$setProp(_el$88, "flexDirection", "column");
                 _$insertNode(_el$89, _el$90);
                 _$insertNode(_el$89, _el$92);
@@ -1363,10 +1429,13 @@ var tui_default = Plugin.define({
                 _$setProp(_el$93, "wrap", "never");
                 _$insert(_el$93, () => p().outputLimit?.toLocaleString() ?? "N/A", _el$96);
                 _$insertNode(_el$97, _el$98);
-                _$setProp(_el$97, "wrap", "never");
-                _$insert(_el$97, () => p().source || "N/A", null);
+                _$setProp(_el$97, "wrap", "word");
+                _$insert(_el$97, () => formatModelCapabilities(p()), null);
+                _$insertNode(_el$99, _el$100);
+                _$setProp(_el$99, "wrap", "never");
+                _$insert(_el$99, () => p().source || "N/A", null);
                 _$effect((_p$) => {
-                  var _v$12 = theme().text?.selected || "cyan", _v$13 = fav() ? "yellow" : "gray", _v$14 = theme().text?.muted || "gray", _v$15 = isHiddenModel(m(), hiddenKeys()) ? "yellow" : theme().text?.muted || "gray", _v$16 = theme().text?.muted || "gray", _v$17 = theme().text?.base || "white", _v$18 = theme().text?.muted || "gray", _v$19 = theme().text?.base || "white", _v$20 = theme().text?.muted || "gray", _v$21 = theme().text?.base || "white", _v$22 = theme().text?.muted || "gray", _v$23 = theme().text?.base || "white", _v$24 = theme().text?.muted || "gray", _v$25 = theme().text?.muted || "gray", _v$26 = theme().text?.muted || "gray";
+                  var _v$12 = theme().text?.selected || "cyan", _v$13 = fav() ? "yellow" : "gray", _v$14 = theme().text?.muted || "gray", _v$15 = isHiddenModel(m(), hiddenKeys()) ? "yellow" : theme().text?.muted || "gray", _v$16 = theme().text?.muted || "gray", _v$17 = theme().text?.base || "white", _v$18 = theme().text?.muted || "gray", _v$19 = theme().text?.base || "white", _v$20 = theme().text?.muted || "gray", _v$21 = theme().text?.base || "white", _v$22 = theme().text?.muted || "gray", _v$23 = theme().text?.base || "white", _v$24 = theme().text?.muted || "gray", _v$25 = theme().text?.muted || "gray", _v$26 = theme().text?.muted || "gray", _v$27 = theme().text?.muted || "gray";
                   _v$12 !== _p$.e && (_p$.e = _$setProp(_el$65, "fg", _v$12, _p$.e));
                   _v$13 !== _p$.t && (_p$.t = _$setProp(_el$67, "fg", _v$13, _p$.t));
                   _v$14 !== _p$.a && (_p$.a = _$setProp(_el$68, "fg", _v$14, _p$.a));
@@ -1382,6 +1451,7 @@ var tui_default = Plugin.define({
                   _v$24 !== _p$.c && (_p$.c = _$setProp(_el$89, "fg", _v$24, _p$.c));
                   _v$25 !== _p$.w && (_p$.w = _$setProp(_el$93, "fg", _v$25, _p$.w));
                   _v$26 !== _p$.m && (_p$.m = _$setProp(_el$97, "fg", _v$26, _p$.m));
+                  _v$27 !== _p$.f && (_p$.f = _$setProp(_el$99, "fg", _v$27, _p$.f));
                   return _p$;
                 }, {
                   e: undefined,
@@ -1398,7 +1468,8 @@ var tui_default = Plugin.define({
                   u: undefined,
                   c: undefined,
                   w: undefined,
-                  m: undefined
+                  m: undefined,
+                  f: undefined
                 });
                 return _el$62;
               })();

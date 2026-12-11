@@ -123,7 +123,12 @@ Rules:
   sync from anywhere (toast on completion/error) without opening the dialog;
   the dialog's `Ctrl+R` / `[Refresh]` share the same `refreshAllPrices` helper. Matrix lookups go full id → short id → raw id, all lowercase
   first. `lookupModelPrice` leaves `source` undefined when no price is known; the
-  dialog renders `N/A` then, reserving `$0.00` for genuinely free models.
+  dialog renders `N/A` then, reserving `$0.00` for genuinely free models. The matrix
+  also carries each model's capabilities (`inputModalities`/`outputModalities`,
+  `attachment`, `reasoning`, `toolCall`, `structuredOutput` — native model first,
+  models.dev filling gaps; `lookupModelPrice` backfills a stale cached matrix from
+  the catalog model's own fields). The details card renders them via
+  `formatModelCapabilities` next to the context/output limits.
 - `ctx.model.transform` only fills `model.cost` when it is empty; never overwrite
   native prices or rename models.
 - `/models-price` owns the hide-model feature too: `Ctrl+H` toggles the highlighted

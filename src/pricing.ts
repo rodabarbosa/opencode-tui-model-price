@@ -7,12 +7,51 @@ interface ModelsDevModel {
   name?: string;
   description?: string;
   limit?: { context?: number; output?: number };
+  modalities?: { input?: string[]; output?: string[] };
+  attachment?: boolean;
+  reasoning?: boolean;
+  tool_call?: boolean;
+  structured_output?: boolean;
   cost?: {
     input?: number;
     output?: number;
     cache_read?: number;
     cache_write?: number;
   };
+}
+
+/** Capability fields carried on both models.dev and native OpenCode models. */
+type CapabilitySourceLike = Partial<ModelPriceDetail> & {
+  modalities?: { input?: unknown; output?: unknown };
+  tool_call?: boolean;
+  structured_output?: boolean;
+};
+
+const stringArray = (value: unknown): string[] | undefined =>
+  Array.isArray(value) && value.every((item) => typeof item === "string")
+    ? (value as string[])
+    : undefined;
+
+/**
+ * Extracts the capability fields present on a raw models.dev/native model,
+ * omitting absent ones so callers can fall back per-field to another source.
+ */
+function extractCapabilities(
+  source: CapabilitySourceLike | undefined,
+): Partial<ModelPriceDetail> {
+  const capabilities: Partial<ModelPriceDetail> = {};
+  const input = stringArray(source?.modalities?.input) ?? stringArray(source?.inputModalities);
+  const output = stringArray(source?.modalities?.output) ?? stringArray(source?.outputModalities);
+  if (input) capabilities.inputModalities = input;
+  if (output) capabilities.outputModalities = output;
+  if (typeof source?.attachment === "boolean") capabilities.attachment = source.attachment;
+  if (typeof source?.reasoning === "boolean") capabilities.reasoning = source.reasoning;
+  const toolCall = typeof source?.toolCall === "boolean" ? source.toolCall : source?.tool_call;
+  if (typeof toolCall === "boolean") capabilities.toolCall = toolCall;
+  const structuredOutput =
+    typeof source?.structuredOutput === "boolean" ? source.structuredOutput : source?.structured_output;
+  if (typeof structuredOutput === "boolean") capabilities.structuredOutput = structuredOutput;
+  return capabilities;
 }
 
 interface ModelsDevProvider {
@@ -50,6 +89,7 @@ export async function fetchExternalPricing(): Promise<PricingMatrix> {
           cacheWritePerMillion: cost.cache_write ?? 0,
           contextLimit: modelInfo.limit?.context,
           outputLimit: modelInfo.limit?.output,
+          ...extractCapabilities(modelInfo),
           source: "models.dev",
           updatedAt: now,
         };
@@ -97,12 +137,16 @@ export function buildPricingMatrixFromOpenCode(
         cacheWritePerMillion: primaryTier.cache?.write ?? 0,
         contextLimit: m.limit?.context,
         outputLimit: m.limit?.output,
+        ...extractCapabilities(m),
         source: "opencode-native",
         updatedAt: now,
       };
     }
 
     const external = matrix[fullId] || matrix[shortId];
+    // Capabilities come from the model itself even when it carries no native
+    // cost tier; models.dev values only fill the gaps.
+    const nativeCaps = extractCapabilities(m);
 
     const effective: ModelPriceDetail = {
       name: m.name || external?.name || m.id,
@@ -113,6 +157,12 @@ export function buildPricingMatrixFromOpenCode(
       cacheWritePerMillion: nativeCost?.cacheWritePerMillion ?? external?.cacheWritePerMillion ?? 0,
       contextLimit: m.limit?.context ?? external?.contextLimit,
       outputLimit: m.limit?.output ?? external?.outputLimit,
+      inputModalities: nativeCaps.inputModalities ?? external?.inputModalities,
+      outputModalities: nativeCaps.outputModalities ?? external?.outputModalities,
+      attachment: nativeCaps.attachment ?? external?.attachment,
+      reasoning: nativeCaps.reasoning ?? external?.reasoning,
+      toolCall: nativeCaps.toolCall ?? external?.toolCall,
+      structuredOutput: nativeCaps.structuredOutput ?? external?.structuredOutput,
       source: nativeCost ? "opencode" : (external?.source ?? "estimated"),
       updatedAt: now,
     };
@@ -142,7 +192,19 @@ export type ModelSortMode = "name" | "input";
  * back to the model's own native `cost` tier.
  */
 export function lookupModelPrice(
-  model: { id?: string; modelID?: string; cost?: any[]; limit?: any } | undefined,
+  model:
+    | {
+        id?: string;
+        modelID?: string;
+        cost?: any[];
+        limit?: any;
+        modalities?: { input?: unknown; output?: unknown };
+        attachment?: boolean;
+        reasoning?: boolean;
+        tool_call?: boolean;
+        structured_output?: boolean;
+      }
+    | undefined,
   matrix: PricingMatrix = {},
 ): ModelPriceDetail {
   const fullId = (model?.id || "").toLowerCase();
@@ -150,7 +212,16 @@ export function lookupModelPrice(
 
   const found =
     matrix[fullId] || matrix[shortId] || (model?.id ? matrix[model.id] : undefined);
-  if (found) return found;
+  if (found) {
+    // A matrix cached before capabilities were recorded must not hide them
+    // when the catalog model itself still carries them.
+    const merged: ModelPriceDetail = { ...found };
+    const own = extractCapabilities(model);
+    for (const key of Object.keys(own) as (keyof ModelPriceDetail)[]) {
+      if (merged[key] === undefined) (merged as any)[key] = own[key];
+    }
+    return merged;
+  }
 
   return {
     inputPerMillion: model?.cost?.[0]?.input ?? 0,
@@ -159,7 +230,43 @@ export function lookupModelPrice(
     cacheWritePerMillion: model?.cost?.[0]?.cache?.write ?? 0,
     contextLimit: model?.limit?.context,
     outputLimit: model?.limit?.output,
+    ...extractCapabilities(model),
   };
+}
+
+const MODALITY_LABELS: Record<string, string> = {
+  image: "Image",
+  pdf: "PDF",
+  audio: "Audio",
+  video: "Video",
+};
+
+const modalityLabel = (modality: string): string =>
+  MODALITY_LABELS[modality.toLowerCase()] ?? modality;
+
+/**
+ * One-line capability summary for the details card, e.g.
+ * `Image · PDF · Reasoning · Tool calling`. Returns `Text only` when the
+ * modalities are known but carry nothing beyond text, and `N/A` when no
+ * capability data is available at all.
+ */
+export function formatModelCapabilities(detail: Partial<ModelPriceDetail> | undefined): string {
+  const parts: string[] = [];
+  const inputs = (detail?.inputModalities ?? []).filter(
+    (m) => m.toLowerCase() !== "text",
+  );
+  for (const modality of inputs) parts.push(modalityLabel(modality));
+  if (detail?.attachment && inputs.length === 0) parts.push("Files");
+  if (detail?.reasoning) parts.push("Reasoning");
+  if (detail?.toolCall) parts.push("Tool calling");
+  if (detail?.structuredOutput) parts.push("Structured output");
+  for (const modality of (detail?.outputModalities ?? []).filter(
+    (m) => m.toLowerCase() !== "text",
+  )) {
+    parts.push(`${modalityLabel(modality)} output`);
+  }
+  if (parts.length > 0) return parts.join(" · ");
+  return detail?.inputModalities ? "Text only" : "N/A";
 }
 
 const modelLabel = (model: any): string =>

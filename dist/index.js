@@ -237,6 +237,27 @@ function parseCatalogModels(value) {
 
 // src/pricing.ts
 var MODELS_DEV_URL = "https://models.dev/api.json";
+var stringArray = (value) => Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
+function extractCapabilities(source) {
+  const capabilities = {};
+  const input = stringArray(source?.modalities?.input) ?? stringArray(source?.inputModalities);
+  const output = stringArray(source?.modalities?.output) ?? stringArray(source?.outputModalities);
+  if (input)
+    capabilities.inputModalities = input;
+  if (output)
+    capabilities.outputModalities = output;
+  if (typeof source?.attachment === "boolean")
+    capabilities.attachment = source.attachment;
+  if (typeof source?.reasoning === "boolean")
+    capabilities.reasoning = source.reasoning;
+  const toolCall = typeof source?.toolCall === "boolean" ? source.toolCall : source?.tool_call;
+  if (typeof toolCall === "boolean")
+    capabilities.toolCall = toolCall;
+  const structuredOutput = typeof source?.structuredOutput === "boolean" ? source.structuredOutput : source?.structured_output;
+  if (typeof structuredOutput === "boolean")
+    capabilities.structuredOutput = structuredOutput;
+  return capabilities;
+}
 async function fetchExternalPricing() {
   const result = {};
   try {
@@ -268,6 +289,7 @@ async function fetchExternalPricing() {
           cacheWritePerMillion: cost.cache_write ?? 0,
           contextLimit: modelInfo.limit?.context,
           outputLimit: modelInfo.limit?.output,
+          ...extractCapabilities(modelInfo),
           source: "models.dev",
           updatedAt: now
         };
@@ -303,11 +325,13 @@ function buildPricingMatrixFromOpenCode(opencodeModels, externalPricing = {}) {
         cacheWritePerMillion: primaryTier.cache?.write ?? 0,
         contextLimit: m.limit?.context,
         outputLimit: m.limit?.output,
+        ...extractCapabilities(m),
         source: "opencode-native",
         updatedAt: now
       };
     }
     const external = matrix[fullId] || matrix[shortId];
+    const nativeCaps = extractCapabilities(m);
     const effective = {
       name: m.name || external?.name || m.id,
       providerID: m.providerID || external?.providerID,
@@ -317,6 +341,12 @@ function buildPricingMatrixFromOpenCode(opencodeModels, externalPricing = {}) {
       cacheWritePerMillion: nativeCost?.cacheWritePerMillion ?? external?.cacheWritePerMillion ?? 0,
       contextLimit: m.limit?.context ?? external?.contextLimit,
       outputLimit: m.limit?.output ?? external?.outputLimit,
+      inputModalities: nativeCaps.inputModalities ?? external?.inputModalities,
+      outputModalities: nativeCaps.outputModalities ?? external?.outputModalities,
+      attachment: nativeCaps.attachment ?? external?.attachment,
+      reasoning: nativeCaps.reasoning ?? external?.reasoning,
+      toolCall: nativeCaps.toolCall ?? external?.toolCall,
+      structuredOutput: nativeCaps.structuredOutput ?? external?.structuredOutput,
       source: nativeCost ? "opencode" : external?.source ?? "estimated",
       updatedAt: now
     };
@@ -342,16 +372,51 @@ function lookupModelPrice(model, matrix = {}) {
   const fullId = (model?.id || "").toLowerCase();
   const shortId = (model?.modelID || fullId.split("/")[1] || fullId).toLowerCase();
   const found = matrix[fullId] || matrix[shortId] || (model?.id ? matrix[model.id] : undefined);
-  if (found)
-    return found;
+  if (found) {
+    const merged = { ...found };
+    const own = extractCapabilities(model);
+    for (const key of Object.keys(own)) {
+      if (merged[key] === undefined)
+        merged[key] = own[key];
+    }
+    return merged;
+  }
   return {
     inputPerMillion: model?.cost?.[0]?.input ?? 0,
     outputPerMillion: model?.cost?.[0]?.output ?? 0,
     cacheReadPerMillion: model?.cost?.[0]?.cache?.read ?? 0,
     cacheWritePerMillion: model?.cost?.[0]?.cache?.write ?? 0,
     contextLimit: model?.limit?.context,
-    outputLimit: model?.limit?.output
+    outputLimit: model?.limit?.output,
+    ...extractCapabilities(model)
   };
+}
+var MODALITY_LABELS = {
+  image: "Image",
+  pdf: "PDF",
+  audio: "Audio",
+  video: "Video"
+};
+var modalityLabel = (modality) => MODALITY_LABELS[modality.toLowerCase()] ?? modality;
+function formatModelCapabilities(detail) {
+  const parts = [];
+  const inputs = (detail?.inputModalities ?? []).filter((m) => m.toLowerCase() !== "text");
+  for (const modality of inputs)
+    parts.push(modalityLabel(modality));
+  if (detail?.attachment && inputs.length === 0)
+    parts.push("Files");
+  if (detail?.reasoning)
+    parts.push("Reasoning");
+  if (detail?.toolCall)
+    parts.push("Tool calling");
+  if (detail?.structuredOutput)
+    parts.push("Structured output");
+  for (const modality of (detail?.outputModalities ?? []).filter((m) => m.toLowerCase() !== "text")) {
+    parts.push(`${modalityLabel(modality)} output`);
+  }
+  if (parts.length > 0)
+    return parts.join(" \xB7 ");
+  return detail?.inputModalities ? "Text only" : "N/A";
 }
 var modelLabel = (model) => String(model?.name || model?.id || "").toLowerCase();
 function compareModelsByName(a, b) {

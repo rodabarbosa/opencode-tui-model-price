@@ -23,7 +23,7 @@ Then run `/reload` inside OpenCode and open `/models-price`. See [Installation](
 1. **Cost Transparency**: View real-time token pricing (input, output, and cache) before selecting an AI model.
 2. **Intuitive CLI Split-View**: Replace the default selection picker with an expanded, balanced two-column modal:
    - **Left Pane**: Categorized, navigable model list with visual group dividers and selection indicator (`▶`).
-   - **Right Pane (Secondary Area)**: Dedicated card detailing USD rates per 1M tokens, maximum context window, and generation limits.
+   - **Right Pane (Secondary Area)**: Dedicated card detailing USD rates per 1M tokens, maximum context window, generation limits, and model capabilities (image/PDF/audio/video input, file attachments, reasoning, tool calling, structured output).
 3. **Favorites Support**: Pin preferred models with `Ctrl+F` so they automatically appear at the top of the list in a dedicated `★ FAVORITES` section.
 4. **Bandwidth & Latency Efficiency (Daily Cache)**: Fetch the global pricing matrix once per day on the user's first OpenCode access, storing data locally in persistent storage.
 5. **On-Demand Updates**: Refresh pricing on demand whenever new models or rates are announced — with the `/price-refresh` slash command from anywhere, or from inside the dialog (`Ctrl+R` or the `[Refresh]` button). Both force a re-fetch of every available model's price and report the updated count.
@@ -40,6 +40,7 @@ Then run `/reload` inside OpenCode and open `/models-price`. See [Installation](
   - `Cache Read` per 1M tokens
   - `Cache Write` per 1M tokens
   - `Context Window` & `Max Output` limits
+  - `Capabilities` summary (e.g. `Image · PDF · Reasoning · Tool calling`; `N/A` when the model carries no capability data)
 - **Sort Order Toggle**: Models within Favorites and each provider group are listed alphabetically by name by default; `Ctrl+S` (or the `[Sort: Name]` / `[Sort: Price ↑]` footer button) switches the ordering to lowest input price (USD per 1M tokens, ascending), with name as the tie-breaker.
 - **Tall Split-View**: The modal occupies 70% of the terminal height, and the visible model window is computed from the available rows, so a taller terminal shows more models instead of empty space.
 - **Instant Search / Filtering**: Dedicated search input bar at the top of the modal (`Type words to search (space-separated, any order)...`) supporting real-time word-based filtering by model name, ID, or provider. Each space-separated word must prefix-match a provider or model name, order-independent — `openrou nemo` and `nemo openrou` match the same models; a concatenated string like `openrounemo` matches nothing, mirroring the stock OpenCode model selector.

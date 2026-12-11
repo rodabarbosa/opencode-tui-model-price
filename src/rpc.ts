@@ -7,6 +7,13 @@ export interface ModelPriceDetail {
   cacheWritePerMillion: number;
   contextLimit?: number;
   outputLimit?: number;
+  /** Modality tokens from models.dev/native data, e.g. `["text", "image", "pdf"]`. */
+  inputModalities?: readonly string[];
+  outputModalities?: readonly string[];
+  attachment?: boolean;
+  reasoning?: boolean;
+  toolCall?: boolean;
+  structuredOutput?: boolean;
   source?: string;
   updatedAt?: string;
 }
